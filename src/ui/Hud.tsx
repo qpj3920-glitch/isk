@@ -172,11 +172,22 @@ export default function Hud({ onOpen, onGod }: Props) {
         {actives.map((s, i) => {
           const cd = hud.cooldowns[i] ?? 0;
           const total = s.effect?.cd || 1;
+          const el = ELEMENT_META[s.effect?.element ?? 'physical'];
           return (
-            <button className="skill-btn" key={s.id} onClick={() => engine.castSkill(i)} title={`${s.name} · ${s.desc}`}>
+            <button
+              className={`skill-btn${cd > 0 ? ' cooling' : ''}`}
+              key={s.id}
+              onClick={() => engine.castSkill(i)}
+              title={`${s.name} · ${s.desc}`}
+              style={{
+                borderColor: cd > 0 ? 'rgba(245,201,106,0.16)' : `${el.color}66`,
+                boxShadow: cd > 0 ? 'none' : `inset 0 0 14px ${el.color}22, 0 0 10px ${el.color}22`,
+              }}
+            >
               <span className="key">{i + 1}</span>
-              <span className="glyph">{s.glyph}</span>
+              <span className="glyph" style={{ color: el.color, textShadow: `0 0 12px ${el.color}cc` }}>{s.glyph}</span>
               <span className="skill-name">{s.name}</span>
+              <span className="mp-cost">{s.effect?.cost ?? 0}</span>
               {cd > 0 && <span className="cd" style={{ height: `${Math.min(100, (cd / total) * 100)}%` }}><b>{cd.toFixed(1)}</b></span>}
             </button>
           );

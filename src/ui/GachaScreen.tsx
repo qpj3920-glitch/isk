@@ -20,6 +20,7 @@ export default function GachaScreen() {
   const [reveal, setReveal] = useState(0);
   const [showOdds, setShowOdds] = useState(false);
   const [name, setName] = useState(playerName || 'อลิส');
+  const [revealing, setRevealing] = useState(false);
 
   const doRoll = () => {
     setRoll(rollFate(karma, rateUp, rigid));
@@ -47,6 +48,8 @@ export default function GachaScreen() {
   ];
 
   const awaken = () => {
+    setRevealing(true);
+    window.setTimeout(() => setRevealing(false), 900);
     if (step < 3) setStep(step + 1);
     else setStep(4);
     setReveal((n) => n + 1);
@@ -93,8 +96,13 @@ export default function GachaScreen() {
       )}
 
       <div className="gacha-body">
-        <section className="fate-stage">
-          <div className={`fate-card tier-${roll.tier}`} key={reveal} style={{ borderColor: meta.color, boxShadow: `0 0 80px ${meta.glow}` }}>
+        <section className={`fate-stage${revealing ? ' revealing' : ''}`}>
+          <div className="fate-beams" aria-hidden="true">
+            <i style={{ background: `linear-gradient(180deg, transparent, ${meta.color}, transparent)` }} />
+            <i style={{ background: `linear-gradient(180deg, transparent, ${meta.color}, transparent)`, animationDelay: '.08s' }} />
+            <i style={{ background: `linear-gradient(180deg, transparent, ${meta.color}, transparent)`, animationDelay: '.16s' }} />
+          </div>
+          <div className={`fate-card tier-${roll.tier}${revealing ? ' flip' : ''}`} key={reveal} style={{ borderColor: meta.color, boxShadow: `0 0 80px ${meta.glow}` }}>
             <div className="fate-aura" style={{ background: `radial-gradient(circle at 50% 30%, ${meta.glow}, transparent 65%)` }} />
             <div className="fate-tier" style={{ color: meta.color }}>{roll.tier}</div>
             <div className="fate-sigil">{step === 3 ? '✧' : step === 2 ? roll.klass.school.toUpperCase().slice(0, 2) : step === 1 ? '✦' : '◈'}</div>

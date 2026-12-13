@@ -9,7 +9,7 @@ import { buildPlayerRig, animatePlayer, type PlayerRig } from './hero';
 import { createPostFx, type PostFx } from './postfx';
 import { basicGlow, disposeObject, glowSprite, makeTextSprite, magicCircleTexture, slashTexture } from './visuals';
 import { audio } from './audio';
-import type { DerivedStats, Element, Item, MonsterDef, SkillDef, StatusKind, Tier, WorldEventKind, ZoneId } from './types';
+import type { DerivedStats, Element, Item, MonsterDef, SkillDef, SkillEffectKind, StatusKind, Tier, WorldEventKind, ZoneId } from './types';
 
 const notify = (type: string, detail: Record<string, unknown> = {}) => {
   window.dispatchEvent(new CustomEvent('aetheria:event', { detail: { type, ...detail } }));
@@ -80,6 +80,7 @@ export class GameEngine {
   private cameraYaw = 0;
   private cameraPitch = 0.3;
   private cameraDist = 7.6;
+  private camFocus = new THREE.Vector3();
   private shake = 0;
   private dragging = false;
   private dragMoved = 0;
@@ -101,6 +102,7 @@ export class GameEngine {
   private nextAttack = 0;
   private pendingCast: { skill: SkillDef; t: number } | null = null;
   private castAnim = 0;
+  private castStyle = 0;
   private dashUntil = 0;
   private dashReady = 0;
   private invulnUntil = 0;
@@ -416,7 +418,13 @@ export class GameEngine {
 
   setSuspended(v: boolean) {
     this.suspended = v;
-    if (v) { this.keys.clear(); this.stick = { x: 0, z: 0 }; this.sprintStick = false; }
+    if (v) {
+      this.keys.clear();
+      this.stick = { x: 0, z: 0 };
+      this.sprintStick = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
+    this.updateLockHint();
   }
 
   setStick(x: number, z: number) { this.stick = { x, z }; }
@@ -530,7 +538,7 @@ export class GameEngine {
       this.attackElapsed += dt;
       if (!this.attackDidHit && this.attackElapsed >= 0.1) {
         this.attackDidHit = true;
-        this.hitArc(2.9 + this.attackCombo * 0.3, [1, 1.2, 1.65][this.attackCombo], stats.element);
+        this.hitArc(2.9 + this.attackCombo * 0.28, [1, 1.12, 1.35, 1.9][this.attackCombo], stats.element);
       }
       if (this.attackElapsed >= this.attackDur) this.attackElapsed = -1;
     }
@@ -613,13 +621,25 @@ export class GameEngine {
       this.vit.stamina = Math.min(stats.maxStamina, this.vit.stamina + stats.staminaRegen * dt);
     }
 
+    // each swing drags the hero a step forward; the finisher lunges furthest
+    if (this.attackElapsed >= 0.03 && this.attackElapsed <= 0.2) {
+      const lunge = (this.attackCombo === 3 ? 5.4 : 3.6) * dt;
+      const nx = this.playerPos.x - Math.sin(this.playerYaw) * lunge;
+      const nz = this.playerPos.z - Math.cos(this.playerYaw) * lunge;
+      const blocked = (this.world?.colliders ?? []).some((c) => Math.hypot(nx - c.x, nz - c.z) < c.r + 0.45);
+      if (!blocked && Math.hypot(nx, nz) < 134) {
+        this.playerPos.x = nx;
+        this.playerPos.z = nz;
+      }
+    }
+
     const attackVal = this.attackElapsed >= 0 ? 1 - this.attackElapsed / this.attackDur : 0;
     const castVal = this.castAnim > 0 ? this.castAnim / 0.42 : 0;
     this.playerPos.y = this.groundAt(this.playerPos.x, this.playerPos.z);
     if (this.player) {
       this.player.group.position.set(this.playerPos.x, this.playerPos.y, this.playerPos.z);
       this.player.group.rotation.y = this.playerYaw;
-      animatePlayer(this.player, this.time, this.playerMoving, attackVal, castVal, this.dashUntil > this.time, this.attackCombo);
+      animatePlayer(this.player, this.time, this.playerMoving, attackVal, castVal, this.dashUntil > this.time, this.attackCombo, this.castStyle);
     }
   }
   private updateEnemies(dt: number, playing: boolean): void {
@@ -881,27 +901,45 @@ export class GameEngine {
       return;
     }
     const target = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.5, this.playerPos.z);
+    // focus lag keeps the frame from snapping when the hero pivots or the camera shakes
+    if (this.camFocus.lengthSq() === 0) this.camFocus.copy(target);
+    this.camFocus.lerp(target, 1 - Math.exp(-14 * dt));
     const cp = Math.cos(this.cameraPitch);
     const sp = Math.sin(this.cameraPitch);
+    const dir = new THREE.Vector3(Math.sin(this.cameraYaw) * cp, sp, Math.cos(this.cameraYaw) * cp);
+    let dist = this.cameraDist;
+    // spring arm: shorten when scenery sits between the hero and the lens
+    for (const c of this.world?.colliders ?? []) {
+      const ox = c.x - this.camFocus.x;
+      const oz = c.z - this.camFocus.z;
+      const t = ox * dir.x + oz * dir.z;
+      if (t <= 0.4 || t >= dist) continue;
+      const px = ox - dir.x * t;
+      const pz = oz - dir.z * t;
+      const pad = c.r + 0.55;
+      if (px * px + pz * pz < pad * pad) dist = Math.max(1.6, t - 0.35);
+    }
     const desired = new THREE.Vector3(
-      target.x + Math.sin(this.cameraYaw) * this.cameraDist * cp,
-      target.y + this.cameraDist * sp,
-      target.z + Math.cos(this.cameraYaw) * this.cameraDist * cp,
+      this.camFocus.x + dir.x * dist,
+      this.camFocus.y + dir.y * dist,
+      this.camFocus.z + dir.z * dist,
     );
     const groundLimit = this.groundAt(desired.x, desired.z) + 0.9;
     if (desired.y < groundLimit) desired.y = groundLimit;
-    this.camera.position.lerp(desired, 1 - Math.exp(-10 * dt));
+    this.camera.position.lerp(desired, 1 - Math.exp(-(dist < this.cameraDist - 0.05 ? 26 : 10) * dt));
     if (this.shake > 0.002) {
       this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.55;
       this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.4;
       this.camera.position.z += (Math.random() - 0.5) * this.shake * 0.55;
       this.shake *= Math.exp(-6 * dt);
     }
-    this.camera.lookAt(target);
+    this.camera.lookAt(this.camFocus);
+    this.crosshair?.classList.toggle('hot', !!this.aimTarget(16, 0.32));
   }
 
   private snapCamera(): void {
     const target = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.5, this.playerPos.z);
+    this.camFocus.copy(target);
     const cp = Math.cos(this.cameraPitch);
     const sp = Math.sin(this.cameraPitch);
     this.camera.position.set(
@@ -934,9 +972,9 @@ export class GameEngine {
   private attack(): void {
     if (useGameStore.getState().phase !== 'playing' || this.suspended) return;
     if (this.time < this.nextAttack || this.attackElapsed >= 0 || this.pendingCast) return;
-    this.attackCombo = this.time < this.comboUntil ? (this.attackCombo + 1) % 3 : 0;
-    this.comboUntil = this.time + 0.9;
-    this.attackDur = [0.3, 0.3, 0.42][this.attackCombo];
+    this.attackCombo = this.time < this.comboUntil ? (this.attackCombo + 1) % 4 : 0;
+    this.comboUntil = this.time + 0.95;
+    this.attackDur = [0.3, 0.28, 0.32, 0.52][this.attackCombo];
     this.attackElapsed = 0;
     this.attackDidHit = false;
     this.nextAttack = this.time + 0.22;
@@ -1011,9 +1049,13 @@ export class GameEngine {
     }
     this.pendingCast = { skill, t: 0.13 };
     this.castAnim = 0.42;
+    this.castStyle = skill.effect.kind === 'strike' || skill.effect.kind === 'execute' ? 1
+      : skill.effect.kind === 'nova' || skill.effect.kind === 'dash' ? 2
+      : skill.effect.kind === 'buff' || skill.effect.kind === 'drain' ? 3
+      : 0;
     this.playerYaw = this.cameraYaw;
     const castColor = elementColor(skill.effect.element);
-    this.spawnMagicCircle(this.playerPos.clone(), castColor, skill.effect.radius > 5 ? 4.2 : 2.8);
+    this.spawnCastTelegraph(skill.effect.kind, castColor);
     this.spawnCastLight(skill.effect.element);
     audio.play(skill.effect.kind === 'heal' ? 'heal' : 'magic');
   }
@@ -1620,22 +1662,48 @@ export class GameEngine {
     const pivot = new THREE.Group();
     pivot.position.set(this.playerPos.x, this.playerPos.y + 0.95, this.playerPos.z);
     pivot.rotation.y = this.playerYaw + Math.PI / 2;
-    // overhead finisher tilts the arc toward the camera plane
-    pivot.rotation.z = this.attackCombo === 2 ? 0.75 : this.attackCombo === 1 ? -0.35 : 0.1;
+    // each beat of the combo sweeps the blade through a different plane
+    const tilts = [0.12, -0.45, -1.15, 0.55];
+    const spans = [1.9, 2.3, 1.7, 2.9];
+    const step = this.attackCombo % 4;
+    pivot.rotation.z = tilts[step];
     this.scene.add(pivot);
 
-    const ring = (from: number, to: number, thick: number) => {
-      const g = new THREE.RingGeometry(from, to, 44, 3, -1.05, 2.1);
-      g.rotateX(-Math.PI / 2);
+    const span = spans[step];
+    const base = range / 2.4;
+    const segs = 30;
+    // tapered ribbon: thin at the tail, fat at the leading edge, lifted in a shallow arc
+    const ribbon = (rIn: number, rOut: number) => {
+      const pos: number[] = [];
+      const idx: number[] = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const ang = -span / 2 + span * t;
+        const taper = Math.sin(Math.PI * t) ** 0.65;
+        const inner = rIn + (rOut - rIn) * 0.62 * taper;
+        const lift = Math.sin(Math.PI * t) * 0.16;
+        pos.push(Math.cos(ang) * inner, lift, Math.sin(ang) * inner);
+        pos.push(Math.cos(ang) * rOut, lift, Math.sin(ang) * rOut);
+      }
+      for (let i = 0; i < segs; i++) {
+        const a = i * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
       return g;
     };
-    const base = range / 2.4;
+
     const innerMat = basicGlow('#ffffff', 0.95);
-    const inner = new THREE.Mesh(ring(0.7, 1.02, 0), innerMat);
-    const outerMat = basicGlow(color, 0.85);
-    const outer = new THREE.Mesh(ring(1.0, 1.55, 0), outerMat);
-    inner.scale.setScalar(base);
-    outer.scale.setScalar(base);
+    const inner = new THREE.Mesh(ribbon(0.52, 0.98), innerMat);
+    const outerMat = basicGlow(color, 0.9);
+    const outer = new THREE.Mesh(ribbon(0.86, 1.5), outerMat);
+    for (const m of [inner, outer]) {
+      m.material.side = THREE.DoubleSide;
+      m.material.depthWrite = false;
+      m.scale.setScalar(base);
+    }
     pivot.add(inner, outer);
 
     const tip = new THREE.Vector3(
@@ -1644,14 +1712,78 @@ export class GameEngine {
       this.playerPos.z - Math.cos(this.playerYaw) * range * 0.55,
     );
     this.spawnParticles(tip, color, 10, 3.2);
-    this.addFx(pivot, 0.26, (obj, k) => {
-      const s = base * (1 + k * 0.55);
+    this.addFx(pivot, 0.24, (obj, k) => {
+      const s = base * (1 + k * 0.4);
       inner.scale.setScalar(s);
       outer.scale.setScalar(s);
-      innerMat.opacity = 0.95 * (1 - k) ** 0.7;
-      outerMat.opacity = 0.85 * (1 - k) ** 1.4;
-      obj.rotation.y += 0.12 * (1 - k);
+      obj.rotation.y += 0.34 * (1 - k);
+      innerMat.opacity = 0.95 * (1 - k) ** 0.55;
+      outerMat.opacity = 0.9 * (1 - k) ** 1.2;
     });
+  }
+
+  /** Every skill family gets its own channelling tell instead of one shared sigil. */
+  private spawnCastTelegraph(kind: SkillEffectKind, color: string): void {
+    const at = this.playerPos.clone();
+    const fx = -Math.sin(this.playerYaw);
+    const fz = -Math.cos(this.playerYaw);
+    const front = new THREE.Vector3(at.x + fx * 1.5, at.y + 1.15, at.z + fz * 1.5);
+    if (kind === 'strike' || kind === 'execute') {
+      this.spawnParticles(front, color, 16, 4.4);
+      this.spawnParticles(front, '#ffffff', 6, 2.2);
+      return;
+    }
+    if (kind === 'nova') {
+      this.spawnMagicCircle(at.clone(), color, 3.4);
+      this.spawnRing(at.clone().setY(this.groundAt(at.x, at.z) + 0.06), color, 3.4);
+      this.spawnParticles(at.clone().setY(at.y + 0.6), color, 22, 3.2);
+      return;
+    }
+    if (kind === 'beam') {
+      const orb = glowSprite(color, 5.2, 0.9);
+      orb.position.copy(front);
+      this.addFx(orb, 0.42, (obj, k) => {
+        obj.scale.setScalar(0.35 + k * 0.9);
+        (obj as THREE.Sprite).material.opacity = 0.9 * (1 - k * 0.6);
+      });
+      this.spawnParticles(front, '#ffffff', 10, 1.6);
+      return;
+    }
+    if (kind === 'dash') {
+      const back = new THREE.Vector3(at.x - fx * 1.1, at.y + 0.9, at.z - fz * 1.1);
+      this.spawnParticles(back, color, 20, 5.5);
+      this.spawnRing(at.clone().setY(this.groundAt(at.x, at.z) + 0.05), color, 1.8);
+      return;
+    }
+    if (kind === 'heal') {
+      this.spawnRing(at.clone().setY(this.groundAt(at.x, at.z) + 0.05), '#86efac', 2.6);
+      const bloom = glowSprite('#86efac', 4.4, 0.55);
+      bloom.position.set(at.x, at.y + 1.1, at.z);
+      this.addFx(bloom, 0.6, (obj, k) => {
+        obj.scale.setScalar(0.5 + k * 0.7);
+        (obj as THREE.Sprite).material.opacity = 0.55 * (1 - k);
+      });
+      this.spawnParticles(at.clone().setY(at.y + 0.4), '#bbf7d0', 18, 2.6);
+      return;
+    }
+    if (kind === 'drain') {
+      this.spawnMagicCircle(at.clone(), color, 2.4);
+      this.spawnParticles(front, color, 14, 2.4);
+      return;
+    }
+    // buff + fallback: rune column rising around the caster
+    this.spawnMagicCircle(at.clone(), color, 2.2);
+    const pillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.1, 1.5, 3.4, 18, 1, true),
+      basicGlow(color, 0.22),
+    );
+    pillar.position.set(at.x, at.y + 1.7, at.z);
+    this.addFx(pillar, 0.55, (obj, k) => {
+      obj.rotation.y += 0.1;
+      obj.scale.setScalar(1 + k * 0.25);
+      (obj as THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.22 * (1 - k);
+    });
+    this.spawnParticles(at.clone().setY(at.y + 0.3), color, 16, 2.2);
   }
 
   /** Rune circle under the caster: spins up, flares, collapses. */

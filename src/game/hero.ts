@@ -370,6 +370,7 @@ export function animatePlayer(
   cast: number,
   dashing: boolean,
   combo = 0,
+  castStyle = 0,
 ): void {
   const p = rig.parts;
   const body = p.body;
@@ -390,6 +391,7 @@ export function animatePlayer(
   body.position.x = cw * 0.018 * speed;
   body.rotation.x = speed * 0.11 + dashLean;
   body.rotation.z = sw * 0.02 * speed;
+  body.rotation.y = 0;
 
   torso.rotation.y = -sw * 0.16 * speed;
   torso.rotation.z = -cw * 0.05 * speed;
@@ -436,44 +438,109 @@ export function animatePlayer(
   hairSway.rotation.x = -0.05 - speed * 0.16 - (dashing ? 0.2 : 0) + Math.sin(time * 2.4) * 0.035;
   hairSway.rotation.z = Math.sin(time * 1.9) * 0.05 + cw * 0.05 * speed;
 
-  // attack: one windup + strike arc, varied per combo step
+  // attack: windup + strike, four distinct silhouettes so combos read as combos
   if (attack > 0) {
     const a = 1 - clamp(attack, 0, 1);
     const wind = smoothstep(0, 0.22, a);
     const strike = smoothstep(0.18, 0.42, a) - smoothstep(0.55, 0.95, a);
-    if (combo % 2 === 0) {
-      p.shoulderR.rotation.x = -0.2 - wind * 1.5 + strike * 2.4;
-      p.shoulderR.rotation.z = -0.2 - strike * 0.5;
-      p.elbowR.rotation.x = -0.5 - wind * 0.7 + strike * 0.55;
-      torso.rotation.y = -wind * 0.55 + strike * 0.85;
-      body.rotation.x = 0.08 + strike * 0.16;
+    const step = ((combo % 4) + 4) % 4;
+    if (step === 0) {
+      // downward cut from high guard
+      p.shoulderR.rotation.x = -0.2 - wind * 1.7 + strike * 2.6;
+      p.shoulderR.rotation.z = -0.2 - strike * 0.45;
+      p.elbowR.rotation.x = -0.5 - wind * 0.8 + strike * 0.6;
+      torso.rotation.y = -wind * 0.6 + strike * 0.9;
+      torso.rotation.x = -wind * 0.12 + strike * 0.2;
+      body.rotation.x = 0.08 + strike * 0.18;
+      body.position.z = -strike * 0.1;
+    } else if (step === 1) {
+      // horizontal sweep across the body
+      p.shoulderR.rotation.x = -0.1 - wind * 0.45 + strike * 0.85;
+      p.shoulderR.rotation.z = -0.35 - strike * 1.25;
+      p.elbowR.rotation.x = -0.4 - wind * 1.1 + strike * 1.0;
+      torso.rotation.y = wind * 0.7 - strike * 1.15;
+      torso.rotation.z = -strike * 0.1;
+      body.rotation.z = -strike * 0.12;
+      body.position.z = -strike * 0.12;
+    } else if (step === 2) {
+      // rising backhand off the left shoulder
+      p.shoulderR.rotation.x = -0.35 + wind * 0.55 - strike * 1.85;
+      p.shoulderR.rotation.z = 0.25 + strike * 0.9;
+      p.elbowR.rotation.x = -0.65 - wind * 0.5 + strike * 0.85;
+      torso.rotation.y = -wind * 0.35 + strike * 1.05;
+      torso.rotation.x = 0.1 - strike * 0.22;
+      body.position.y += strike * 0.05;
+      body.position.z = -strike * 0.13;
     } else {
-      p.shoulderR.rotation.x = -0.1 - wind * 0.5 + strike * 0.9;
-      p.shoulderR.rotation.z = -0.3 - strike * 1.1;
-      p.elbowR.rotation.x = -0.4 - wind * 1.0 + strike * 0.9;
-      torso.rotation.y = wind * 0.6 - strike * 1.0;
-      body.rotation.z = -strike * 0.1;
+      // finisher: full spin, both arms open, hips drop into the swipe
+      const spin = smoothstep(0.1, 0.62, a) * (1 - smoothstep(0.72, 1, a));
+      torso.rotation.y = -wind * 0.8 + spin * 2.4;
+      p.shoulderR.rotation.x = -0.3 - wind * 1.2 + spin * 1.9;
+      p.shoulderR.rotation.z = -0.4 - spin * 0.95;
+      p.elbowR.rotation.x = -0.55 - wind * 0.9 + spin * 0.75;
+      p.shoulderL.rotation.x = -0.4 + spin * 1.5;
+      p.shoulderL.rotation.z = 0.5 + spin * 0.65;
+      body.rotation.y = spin * 1.1;
+      body.position.y -= spin * 0.09;
+      body.position.z = -spin * 0.16;
+      p.hipL.rotation.x = -0.45 - spin * 0.3;
+      p.hipR.rotation.x = 0.35 + spin * 0.25;
     }
-    p.shoulderL.rotation.x = -0.35 - wind * 0.45;
+    p.shoulderL.rotation.x = p.shoulderL.rotation.x * 0.7 - 0.35 - wind * 0.45;
     p.shoulderL.rotation.z = 0.32 + strike * 0.25;
     p.head.rotation.y = torso.rotation.y * -0.5;
     p.hipL.rotation.x = legSwing * 0.4 - 0.16;
     p.hipR.rotation.x = -legSwing * 0.4 + 0.12;
+    segs.forEach((seg, i) => { seg.rotation.x += strike * (0.2 + i * 0.12); });
   }
 
   // cast: both arms drawn up, chest opens, body rises
   if (cast > 0) {
     const c = 1 - clamp(cast, 0, 1);
     const liftC = Math.sin(clamp(c * 1.4, 0, 1) * Math.PI * 0.9);
-    p.shoulderR.rotation.x = -1.5 * liftC;
-    p.shoulderR.rotation.z = -0.42 * liftC - 0.12;
-    p.elbowR.rotation.x = -1.05 * liftC;
-    p.shoulderL.rotation.x = -1.15 * liftC;
-    p.shoulderL.rotation.z = 0.5 * liftC + 0.1;
-    p.elbowL.rotation.x = -1.2 * liftC;
-    torso.rotation.x = -0.16 * liftC;
-    body.position.y += liftC * 0.09;
-    p.head.rotation.x = 0.12 * liftC;
+    if (castStyle === 1) {
+      // thrust: both hands punched forward, weight on the front foot
+      p.shoulderR.rotation.x = -1.5 * liftC;
+      p.shoulderL.rotation.x = -1.45 * liftC;
+      p.shoulderR.rotation.z = -0.22;
+      p.shoulderL.rotation.z = 0.2;
+      p.elbowR.rotation.x = -0.15 - liftC * 0.1;
+      p.elbowL.rotation.x = -0.18 - liftC * 0.12;
+      torso.rotation.x = 0.12 * liftC;
+      body.position.z = liftC * 0.06;
+    } else if (castStyle === 2) {
+      // ground slam: arms drop, knees bend
+      p.shoulderR.rotation.x = 0.55 * liftC - 0.2;
+      p.shoulderL.rotation.x = 0.5 * liftC - 0.2;
+      p.elbowR.rotation.x = -0.3;
+      p.elbowL.rotation.x = -0.35;
+      torso.rotation.x = 0.34 * liftC;
+      body.position.y -= liftC * 0.16;
+      p.hipL.rotation.x = -0.35 * liftC;
+      p.hipR.rotation.x = 0.3 * liftC;
+    } else if (castStyle === 3) {
+      // invocation: arms wide, chest open, floating rise
+      p.shoulderR.rotation.x = -1.25 * liftC;
+      p.shoulderR.rotation.z = -0.85 * liftC;
+      p.shoulderL.rotation.x = -1.25 * liftC;
+      p.shoulderL.rotation.z = 0.85 * liftC;
+      p.elbowR.rotation.x = -0.35 * liftC;
+      p.elbowL.rotation.x = -0.35 * liftC;
+      torso.rotation.x = -0.24 * liftC;
+      p.head.rotation.x = -0.2 * liftC;
+      body.position.y += liftC * 0.2;
+    } else {
+      // channel: hands raised to the sky
+      p.shoulderR.rotation.x = -1.5 * liftC;
+      p.shoulderR.rotation.z = -0.42 * liftC - 0.12;
+      p.elbowR.rotation.x = -1.05 * liftC;
+      p.shoulderL.rotation.x = -1.15 * liftC;
+      p.shoulderL.rotation.z = 0.5 * liftC + 0.1;
+      p.elbowL.rotation.x = -1.2 * liftC;
+      torso.rotation.x = -0.16 * liftC;
+      body.position.y += liftC * 0.09;
+      p.head.rotation.x = 0.12 * liftC;
+    }
     segs.forEach((seg, i) => { seg.rotation.x += liftC * (0.25 + i * 0.18); });
   }
 

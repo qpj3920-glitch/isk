@@ -208,7 +208,22 @@ h4 { font-size: 14px; letter-spacing: 0.04em; color: var(--gold-2); margin: 14px
 .odds-track i { display: block; height: 100%; border-radius: 4px; }
 
 .gacha-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.75fr); gap: 18px; align-items: start; }
-.fate-stage { display: flex; flex-direction: column; gap: 14px; }
+.fate-stage { position: relative; display: flex; flex-direction: column; gap: 14px; }
+
+.fate-beams { position: absolute; inset: -40px -10px auto; height: 520px; pointer-events: none; display: flex; justify-content: center; gap: 46px; overflow: hidden; opacity: 0; }
+.fate-beams i { display: block; width: 2px; height: 100%; filter: blur(1px); transform-origin: top center; }
+.fate-stage.revealing .fate-beams { opacity: 1; animation: beamFade .9s ease-out both; }
+.fate-stage.revealing .fate-beams i { animation: beamGrow .9s cubic-bezier(.2, .9, .3, 1) both; }
+@keyframes beamGrow { 0% { transform: scaleY(0.05) scaleX(0.4); opacity: 0; } 35% { opacity: 1; } 100% { transform: scaleY(1) scaleX(2.4); opacity: 0; } }
+@keyframes beamFade { 0% { opacity: 0; } 20% { opacity: 1; } 100% { opacity: 0; } }
+
+.fate-card { transform-style: preserve-3d; }
+.fate-card.flip { animation: fateFlip .75s cubic-bezier(.18, .9, .25, 1.05) both; }
+@keyframes fateFlip {
+  0% { transform: perspective(1200px) rotateY(-92deg) scale(.86); opacity: .2; }
+  55% { transform: perspective(1200px) rotateY(6deg) scale(1.02); opacity: 1; }
+  100% { transform: perspective(1200px) rotateY(0) scale(1); opacity: 1; }
+}
 
 .fate-card {
   position: relative;
@@ -349,6 +364,9 @@ h4 { font-size: 14px; letter-spacing: 0.04em; color: var(--gold-2); margin: 14px
 .skill-btn:hover { transform: translateY(-3px); border-color: var(--gold); }
 .skill-btn .key { position: absolute; top: 3px; left: 5px; font-size: 8px; color: var(--dim); }
 .skill-btn .glyph { font-size: 21px; line-height: 1; }
+.skill-btn .mp-cost { position: absolute; bottom: 2px; right: 4px; font-size: 7px; color: rgba(147, 164, 196, .8); }
+.skill-btn.cooling .glyph { filter: saturate(.2) brightness(.7); }
+.skill-btn:hover { box-shadow: 0 0 16px rgba(245, 201, 106, .35), inset 0 0 12px rgba(245, 201, 106, .18); }
 .skill-btn .skill-name { font-size: 8px; color: var(--dim); margin-top: 4px; max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skill-btn .cd { position: absolute; inset: auto 0 0 0; background: rgba(4, 8, 16, 0.82); display: grid; place-items: center; border-top: 1px solid rgba(245, 201, 106, 0.3); }
 .skill-btn .cd b { font-size: 13px; color: var(--gold-2); }
@@ -686,5 +704,14 @@ h4 { font-size: 14px; letter-spacing: 0.04em; color: var(--gold-2); margin: 14px
   border-radius: 50%;
   background: rgba(190, 240, 255, .95);
 }
+.reticle.hot {
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border-color: rgba(255, 214, 130, .95);
+  box-shadow: 0 0 12px rgba(255, 196, 92, .75), inset 0 0 8px rgba(255, 176, 64, .45);
+  transition: width .12s ease, height .12s ease, margin .12s ease, border-color .12s ease;
+}
+.reticle.hot::after { background: rgba(255, 226, 160, .98); }
 
 .hidden { display: none !important; }

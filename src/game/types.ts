@@ -56,7 +56,7 @@ export interface RaceDef {
   tags: string[];
   mods: Partial<Attributes>;
   desc: string;
-  look: { skin: string; hair: string; cloth: string; accent: string; horns?: boolean; wings?: boolean; halo?: boolean };
+  look: { skin: string; hair: string; cloth: string; accent: string; horns?: boolean; wings?: boolean; halo?: boolean; ears?: 'elf' | 'beast'; tail?: 'fluffy' | 'lizard' };
 }
 
 export interface TalentDef {

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { TIER_META } from '../game/data';
+import { skillIcon } from '../game/icons';
 import { ELEMENT_LABEL, SLOT_LABEL, itemScore } from '../game/items';
 import { ATTR_META, fmt } from '../game/stats';
 import { useDerived, useGameStore } from '../game/store';
@@ -194,7 +195,7 @@ export default function Windows({ view, onClose }: { view: Panel; onClose: () =>
             <div className="skill-cards">
               {char.skills.actives.map((s) => (
                 <div className="skill-card" key={s.id} style={{ borderColor: `${TIER_META[s.tier].color}55` }}>
-                  <span className="skill-glyph">{s.glyph}</span>
+                  <img className="skill-glyph-img" src={skillIcon(s.id, s.element ?? 'physical', 40)} alt="" width={22} height={22} draggable={false} />
                   <div>
                     <b>{s.name} <small style={{ color: TIER_META[s.tier].color }}>{s.tier}</small></b>
                     <p>{s.desc}</p>
@@ -211,7 +212,7 @@ export default function Windows({ view, onClose }: { view: Panel; onClose: () =>
             <div className="skill-cards">
               {char.skills.passives.map((s) => (
                 <div className="skill-card passive" key={s.id}>
-                  <span className="skill-glyph">{s.glyph}</span>
+                  <img className="skill-glyph-img" src={skillIcon(s.id, 'astral', 40)} alt="" width={22} height={22} draggable={false} />
                   <div>
                     <b>{s.name} <small>{s.tier}</small></b>
                     <p>{s.desc}</p>

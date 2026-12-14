@@ -6,7 +6,9 @@ import { generateItem, lootTier } from './items';
 import { buildWorld, type WorldData } from './world';
 import { buildMonsterRig, animateMonster, type MonsterRig } from './rigs';
 import { buildPlayerRig, animatePlayer, type PlayerRig } from './hero';
+import { buildViewmodel, animateViewmodel, type ViewmodelRig } from './viewmodel';
 import { createPostFx, type PostFx } from './postfx';
+import { WORLD_PLAYABLE } from './world';
 import { basicGlow, disposeObject, glowSprite, makeTextSprite, magicCircleTexture, slashTexture } from './visuals';
 import { audio } from './audio';
 import type { DerivedStats, Element, Item, MonsterDef, SkillDef, SkillEffectKind, StatusKind, Tier, WorldEventKind, ZoneId } from './types';
@@ -50,7 +52,7 @@ function elementColor(el: string): string {
 export class GameEngine {
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(55, 1, 0.1, 900);
+  private camera = new THREE.PerspectiveCamera(72, 1, 0.1, 2000);
   private clock = new THREE.Clock();
   private world: WorldData | null = null;
   private container: HTMLElement | null = null;
@@ -78,16 +80,22 @@ export class GameEngine {
   private stick = { x: 0, z: 0 };
   private sprintStick = false;
   private cameraYaw = 0;
-  private cameraPitch = 0.3;
+  private cameraPitch = 0.05;
   private cameraDist = 7.6;
   private camFocus = new THREE.Vector3();
   private shake = 0;
   private dragging = false;
   private dragMoved = 0;
   private lastPointer = { x: 0, y: 0 };
-  private pointerLocked = false;
-  private lockHint: HTMLDivElement | null = null;
+  private rmbDown = false;
   private crosshair: HTMLDivElement | null = null;
+  private vm: ViewmodelRig | null = null;
+  private vmScene = new THREE.Scene();
+  private vmCamera = new THREE.PerspectiveCamera(60, 1, 0.01, 8);
+  private vmYawPrev = 0;
+  private vmPitchPrev = 0;
+  private vmLight = new THREE.HemisphereLight('#eaf2ff', '#2a2c38', 1.15);
+  private pointerLocked = false;
   private post: PostFx | null = null;
   private hitStop = 0;
   private mobile = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
@@ -107,6 +115,7 @@ export class GameEngine {
   private dashReady = 0;
   private invulnUntil = 0;
   private parryUntil = 0;
+  private castEndAt = 0;
   private parryReady = 0;
   private cooldowns: Record<string, number> = {};
   private buffs: Meter[] = [];
@@ -147,14 +156,15 @@ export class GameEngine {
     else if (e.code === 'KeyQ' || e.code === 'KeyE' || e.code === 'RightMouse') this.parry();
   };
   private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
-  private onBlur = () => { this.keys.clear(); this.dragging = false; this.stick = { x: 0, z: 0 }; };
+  private onBlur = () => { this.keys.clear(); this.dragging = false; this.rmbDown = false; this.stick = { x: 0, z: 0 }; };
   private onPointerLockChange = () => {
-    this.pointerLocked = document.pointerLockElement === this.renderer?.domElement;
-    this.updateLockHint();
+    const canvas = this.renderer?.domElement;
+    this.pointerLocked = !!canvas && document.pointerLockElement === canvas;
+    document.body.classList.toggle('locked', this.pointerLocked);
   };
   private onPointerDown = (e: PointerEvent) => {
-    if (e.button === 2) { this.parry(); return; }
-    if (this.pointerLocked) return;
+    if (e.button === 2) { this.parry(); this.rmbDown = true; return; }
+    if (e.button !== 0) return;
     if (e.pointerType === 'mouse') {
       this.dragging = true;
       this.dragMoved = 0;
@@ -163,8 +173,16 @@ export class GameEngine {
   };
   private onPointerMove = (e: PointerEvent) => {
     if (this.pointerLocked) {
-      this.cameraYaw -= e.movementX * 0.0024;
-      this.cameraPitch = clamp(this.cameraPitch + e.movementY * 0.0019, 0.04, 1.15);
+      this.cameraYaw -= e.movementX * 0.0032;
+      this.cameraPitch = clamp(this.cameraPitch + e.movementY * 0.0032, -1.1, 1.1);
+      return;
+    }
+    if (this.rmbDown) {
+      const dx = e.clientX - this.lastPointer.x;
+      const dy = e.clientY - this.lastPointer.y;
+      this.lastPointer = { x: e.clientX, y: e.clientY };
+      this.cameraYaw -= dx * 0.006;
+      this.cameraPitch = clamp(this.cameraPitch + dy * 0.004, -1.1, 1.1);
       return;
     }
     if (!this.dragging) return;
@@ -173,9 +191,9 @@ export class GameEngine {
     this.lastPointer = { x: e.clientX, y: e.clientY };
     this.dragMoved += Math.abs(dx) + Math.abs(dy);
     this.cameraYaw -= dx * 0.006;
-    this.cameraPitch = clamp(this.cameraPitch + dy * 0.004, 0.08, 1.15);
+    this.cameraPitch = clamp(this.cameraPitch + dy * 0.004, -1.1, 1.1);
   };
-  private onPointerUp = () => { this.dragging = false; };
+  private onPointerUp = () => { this.dragging = false; this.rmbDown = false; };
   private onWheel = (e: WheelEvent) => {
     if (this.suspended) return;
     e.preventDefault();
@@ -186,20 +204,12 @@ export class GameEngine {
     if (e.button !== 0 || this.suspended || this.dragMoved > 8) return;
     if (useGameStore.getState().phase !== 'playing') return;
     this.unlockAudio();
-    const canvas = this.renderer?.domElement;
-    if (canvas && e.pointerType === 'mouse' && !this.pointerLocked) {
-      this.dragMoved = 0;
-      const req = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
-      if (req && typeof req.catch === 'function') req.catch(() => undefined);
-      return;
-    }
+    if (!this.mobile && !this.pointerLocked) this.renderer?.domElement.requestPointerLock?.();
     this.attack();
   };
+
   private updateLockHint() {
-    const hint = this.lockHint;
-    if (!hint) return;
     const playing = useGameStore.getState().phase === 'playing';
-    hint.classList.toggle('hidden', this.pointerLocked || !playing || this.mobile);
     this.crosshair?.classList.toggle('hidden', !playing || this.mobile);
   }
 
@@ -225,21 +235,24 @@ export class GameEngine {
     this.post = this.softGL ? null : createPostFx(renderer, this.scene, this.camera, this.mobile);
     this.camera.position.set(0, 30, 70);
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.1));
+    this.vmScene.add(this.vmLight);
+    const vmKey = new THREE.DirectionalLight('#ffe2b8', 1.4);
+    vmKey.position.set(0.6, 1, 0.5);
+    this.vmScene.add(vmKey);
+    const vmRim = new THREE.DirectionalLight('#9fc4ff', 0.6);
+    vmRim.position.set(-0.8, 0.35, 0.25);
+    this.vmScene.add(vmRim);
 
     const aimLayer = document.createElement('div');
     aimLayer.className = 'aim-layer';
-    this.lockHint = document.createElement('div');
-    this.lockHint.className = 'lock-hint hidden';
-    this.lockHint.textContent = 'คลิกเพื่อล็อกเมาส์ · Esc เพื่อปลดล็อก';
     this.crosshair = document.createElement('div');
     this.crosshair.className = 'reticle hidden';
-    aimLayer.append(this.lockHint, this.crosshair);
+    aimLayer.append(this.crosshair);
     container.appendChild(aimLayer);
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
-    document.addEventListener('pointerlockchange', this.onPointerLockChange);
     const canvas = renderer.domElement;
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
@@ -248,6 +261,7 @@ export class GameEngine {
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
     canvas.addEventListener('contextmenu', this.onContextMenu);
     canvas.addEventListener('click', this.onClick);
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
     const gesture = () => this.unlockAudio();
     window.addEventListener('pointerdown', gesture);
 
@@ -258,6 +272,7 @@ export class GameEngine {
     this.unsub = useGameStore.subscribe((s, p) => {
       if (s.char !== p.char || s.equipped !== p.equipped) this.refreshStats(false);
       if (s.phase !== p.phase) this.updateLockHint();
+      if (s.char && s.char.bornAt !== this.charKey) this.ensurePlayer(true);
     });
 
     if (useGameStore.getState().char) this.ensurePlayer(true);
@@ -274,6 +289,7 @@ export class GameEngine {
       if (this.softGL && ++this.softFrame % 2) return;
       if (this.post) this.post.render(raw);
       else this.renderer?.render(this.scene, this.camera);
+      this.renderViewmodel();
     };
     this.raf = requestAnimationFrame(loop);
   }
@@ -297,12 +313,17 @@ export class GameEngine {
       this.renderer.dispose();
       canvas.remove();
     }
-    this.resizeObserver?.disconnect();
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    document.body.classList.remove('locked');
+    this.pointerLocked = false;
+    if (this.vm) {
+      this.vmScene.remove(this.vm.group);
+      disposeObject(this.vm.group);
+      this.vm = null;
+    }
+    this.resizeObserver?.disconnect();
     this.post?.dispose();
     this.post = null;
-    this.lockHint?.parentElement?.remove();
-    this.lockHint = null;
     this.crosshair = null;
     this.clearEnemies();
     this.clearTransient();
@@ -324,6 +345,8 @@ export class GameEngine {
     this.post?.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.vmCamera.aspect = w / h;
+    this.vmCamera.updateProjectionMatrix();
   }
 
   private tick(dtRaw: number) {
@@ -357,6 +380,30 @@ export class GameEngine {
     this.updateSpawner(dt, playing);
     this.updateWorld(dt, playing);
     this.updateCamera(dt);
+    if (this.vm) {
+      const yawDelta = this.cameraYaw - this.vmYawPrev;
+      const pitchDelta = this.cameraPitch - this.vmPitchPrev;
+      this.vmYawPrev = this.cameraYaw;
+      this.vmPitchPrev = this.cameraPitch;
+      const attackProg = this.attackElapsed >= 0 ? this.attackElapsed / Math.max(0.0001, this.attackDur) : -1;
+      const castProg = this.pendingCast
+        ? 1 - this.pendingCast.t / 0.35
+        : Math.max(0, Math.min(1, (this.time - this.castEndAt) * 3));
+      animateViewmodel(this.vm, {
+        time: this.time,
+        dt,
+        move: this.playerMoving,
+        sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.sprintStick,
+        yawDelta,
+        pitchDelta,
+        attack: attackProg,
+        combo: this.attackCombo,
+        parry: this.time < this.parryUntil ? Math.min(1, (this.parryUntil - this.time) * 4) : 0,
+        cast: Math.max(0, Math.min(1, castProg)),
+        dash: this.dashUntil > this.time ? 1 : 0,
+      });
+      this.crosshair?.classList.toggle('active', this.attackElapsed >= 0 || !!this.pendingCast || this.castEndAt > this.time);
+    }
     this.world?.update(this.time, this.zone, st.world.event, this.camera.position);
     if (st.char) this.syncHud();
     if (playing && this.autoSaveTimer > 22) {
@@ -391,7 +438,7 @@ export class GameEngine {
     this.playerPos.set(0, 0, 14);
     this.playerYaw = Math.PI;
     this.cameraYaw = 0;
-    this.cameraPitch = 0.34;
+    this.cameraPitch = 0.0;
     this.cameraDist = 9.2;
     this.attackElapsed = -1;
     this.pendingCast = null;
@@ -401,6 +448,7 @@ export class GameEngine {
     this.dashUntil = 0;
     this.invulnUntil = this.time + 2;
     this.parryUntil = 0;
+    this.castEndAt = 0;
     this.zone = 'centralia';
     this.lastZone = '';
     this.mode = 'follow';
@@ -422,7 +470,8 @@ export class GameEngine {
       this.keys.clear();
       this.stick = { x: 0, z: 0 };
       this.sprintStick = false;
-      if (document.pointerLockElement) document.exitPointerLock();
+      this.dragging = false;
+      this.rmbDown = false;
     }
     this.updateLockHint();
   }
@@ -449,8 +498,40 @@ export class GameEngine {
     }
     const rig = buildPlayerRig(char.race.look, char.tier, char.klass.school);
     rig.group.position.copy(this.playerPos);
+    // first-person lens: the hero's own body stays out of frame
+    rig.group.visible = false;
     this.scene.add(rig.group);
     this.player = rig;
+
+    if (this.vm) {
+      this.vmScene.remove(this.vm.group);
+      disposeObject(this.vm.group);
+      this.vm = null;
+    }
+    const element = char.skills?.actives?.[0]?.effect?.element ?? 'physical';
+    this.vm = buildViewmodel(char.race.look, char.tier, elementColor(element));
+    this.vmScene.add(this.vm.group);
+    this.vmYawPrev = this.cameraYaw;
+    this.vmPitchPrev = this.cameraPitch;
+  }
+
+  private renderViewmodel() {
+    if (!this.renderer || !this.vm) return;
+    if (this.mode === 'title' || useGameStore.getState().phase !== 'playing') return;
+    this.vmCamera.position.copy(this.camera.position);
+    this.vmCamera.quaternion.copy(this.camera.quaternion);
+    // the rig lives in camera space, so it must ride along with the lens
+    this.vm.group.position.copy(this.camera.position);
+    this.vm.group.quaternion.copy(this.camera.quaternion);
+    // portrait screens narrow the horizontal FOV, so pull the arms toward the centre
+    const fit = THREE.MathUtils.clamp(this.camera.aspect / 1.3, 0.55, 1);
+    this.vm.group.scale.set(fit, fit, 1);
+    this.vm.group.updateMatrixWorld(true);
+    const prev = this.renderer.autoClear;
+    this.renderer.autoClear = false;
+    this.renderer.clearDepth();
+    this.renderer.render(this.vmScene, this.vmCamera);
+    this.renderer.autoClear = prev;
   }
 
   private clearEnemies() {
@@ -547,6 +628,7 @@ export class GameEngine {
       if (this.pendingCast.t <= 0) {
         const skill = this.pendingCast.skill;
         this.pendingCast = null;
+        this.castEndAt = this.time + 0.45;
         this.resolveSkill(skill);
       }
     }
@@ -600,7 +682,7 @@ export class GameEngine {
       let nx = this.playerPos.x + dx * speed * dt;
       let nz = this.playerPos.z + dz * speed * dt;
       const radial = Math.hypot(nx, nz);
-      if (radial > 134) { nx *= 134 / radial; nz *= 134 / radial; }
+      if (radial > WORLD_PLAYABLE) { nx *= WORLD_PLAYABLE / radial; nz *= WORLD_PLAYABLE / radial; }
       const colliders = this.world?.colliders ?? [];
       for (const c of colliders) {
         const dist = Math.hypot(nx - c.x, nz - c.z);
@@ -627,7 +709,7 @@ export class GameEngine {
       const nx = this.playerPos.x - Math.sin(this.playerYaw) * lunge;
       const nz = this.playerPos.z - Math.cos(this.playerYaw) * lunge;
       const blocked = (this.world?.colliders ?? []).some((c) => Math.hypot(nx - c.x, nz - c.z) < c.r + 0.45);
-      if (!blocked && Math.hypot(nx, nz) < 134) {
+      if (!blocked && Math.hypot(nx, nz) < WORLD_PLAYABLE) {
         this.playerPos.x = nx;
         this.playerPos.z = nz;
       }
@@ -900,54 +982,39 @@ export class GameEngine {
       this.camera.lookAt(0, 5, 0);
       return;
     }
-    const target = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.5, this.playerPos.z);
-    // focus lag keeps the frame from snapping when the hero pivots or the camera shakes
-    if (this.camFocus.lengthSq() === 0) this.camFocus.copy(target);
-    this.camFocus.lerp(target, 1 - Math.exp(-14 * dt));
+    // first person: the lens sits in the hero's eyes and the look direction drives the aim
+    this.playerYaw = this.cameraYaw;
     const cp = Math.cos(this.cameraPitch);
     const sp = Math.sin(this.cameraPitch);
-    const dir = new THREE.Vector3(Math.sin(this.cameraYaw) * cp, sp, Math.cos(this.cameraYaw) * cp);
-    let dist = this.cameraDist;
-    // spring arm: shorten when scenery sits between the hero and the lens
-    for (const c of this.world?.colliders ?? []) {
-      const ox = c.x - this.camFocus.x;
-      const oz = c.z - this.camFocus.z;
-      const t = ox * dir.x + oz * dir.z;
-      if (t <= 0.4 || t >= dist) continue;
-      const px = ox - dir.x * t;
-      const pz = oz - dir.z * t;
-      const pad = c.r + 0.55;
-      if (px * px + pz * pz < pad * pad) dist = Math.max(1.6, t - 0.35);
-    }
-    const desired = new THREE.Vector3(
-      this.camFocus.x + dir.x * dist,
-      this.camFocus.y + dir.y * dist,
-      this.camFocus.z + dir.z * dist,
-    );
-    const groundLimit = this.groundAt(desired.x, desired.z) + 0.9;
-    if (desired.y < groundLimit) desired.y = groundLimit;
-    this.camera.position.lerp(desired, 1 - Math.exp(-(dist < this.cameraDist - 0.05 ? 26 : 10) * dt));
+    const bob = this.playerMoving > 0.05 ? Math.abs(Math.sin(this.time * 9.2)) * 0.05 * this.playerMoving : 0;
+    const eyeY = this.playerPos.y + 1.62 + bob;
+    this.camera.position.set(this.playerPos.x, eyeY, this.playerPos.z);
     if (this.shake > 0.002) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.55;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.4;
-      this.camera.position.z += (Math.random() - 0.5) * this.shake * 0.55;
+      this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.16;
+      this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.12;
+      this.camera.position.z += (Math.random() - 0.5) * this.shake * 0.16;
       this.shake *= Math.exp(-6 * dt);
     }
+    this.camFocus.set(
+      this.playerPos.x - Math.sin(this.cameraYaw) * cp * 10,
+      eyeY - sp * 10,
+      this.playerPos.z - Math.cos(this.cameraYaw) * cp * 10,
+    );
     this.camera.lookAt(this.camFocus);
     this.crosshair?.classList.toggle('hot', !!this.aimTarget(16, 0.32));
   }
 
   private snapCamera(): void {
-    const target = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.5, this.playerPos.z);
-    this.camFocus.copy(target);
     const cp = Math.cos(this.cameraPitch);
     const sp = Math.sin(this.cameraPitch);
-    this.camera.position.set(
-      target.x + Math.sin(this.cameraYaw) * this.cameraDist * cp,
-      target.y + this.cameraDist * sp,
-      target.z + Math.cos(this.cameraYaw) * this.cameraDist * cp,
+    const eyeY = this.playerPos.y + 1.62;
+    this.camera.position.set(this.playerPos.x, eyeY, this.playerPos.z);
+    this.camFocus.set(
+      this.playerPos.x - Math.sin(this.cameraYaw) * cp * 10,
+      eyeY - sp * 10,
+      this.playerPos.z - Math.cos(this.cameraYaw) * cp * 10,
     );
-    this.camera.lookAt(target);
+    this.camera.lookAt(this.camFocus);
   }
   /** The skills aim wherever the camera looks — no auto-lock, the player leads the shot. */
   private aimTarget(range: number, cone = 0.55): Enemy | null {

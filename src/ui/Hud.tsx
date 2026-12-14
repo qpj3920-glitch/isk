@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ELEMENT_META, TIER_META, ZONES } from '../game/data';
+import { skillIcon } from '../game/icons';
 import { engine } from '../game/runtime';
 import { useGameStore } from '../game/store';
 import { fmt } from '../game/stats';
@@ -185,7 +186,7 @@ export default function Hud({ onOpen, onGod }: Props) {
               }}
             >
               <span className="key">{i + 1}</span>
-              <span className="glyph" style={{ color: el.color, textShadow: `0 0 12px ${el.color}cc` }}>{s.glyph}</span>
+              <img className="glyph-img" src={skillIcon(s.id, s.effect?.element ?? 'physical', 48)} alt="" width={26} height={26} draggable={false} />
               <span className="skill-name">{s.name}</span>
               <span className="mp-cost">{s.effect?.cost ?? 0}</span>
               {cd > 0 && <span className="cd" style={{ height: `${Math.min(100, (cd / total) * 100)}%` }}><b>{cd.toFixed(1)}</b></span>}

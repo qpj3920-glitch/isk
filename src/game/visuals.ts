@@ -268,7 +268,8 @@ export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
 export function disposeObject(obj: THREE.Object3D) {
   obj.traverse((child) => {
     const mesh = child as THREE.Mesh;
-    if (mesh.geometry) mesh.geometry.dispose();
+    // GLB instances share geometry with the model cache; only their materials are per-instance
+    if (mesh.geometry && !child.userData.sharedGeometry) mesh.geometry.dispose();
     const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
     if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
     else if (mat) mat.dispose();

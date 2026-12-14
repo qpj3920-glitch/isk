@@ -12,7 +12,8 @@ export interface WorldData {
   update: (time: number, zone: ZoneId, event: WorldEventKind, cameraPos: THREE.Vector3) => void;
 }
 
-const WORLD = 340;
+export const WORLD = 320;
+export const WORLD_PLAYABLE = 304;
 const LOW_POWER = typeof window !== 'undefined' && window.matchMedia('(max-width: 820px)').matches;
 
 /** Rolling hills that go flat around the plaza so the town reads clearly. */
@@ -125,8 +126,8 @@ export function buildWorld(scene: THREE.Scene): WorldData {
   const skyUniforms = {
     uTop: { value: new THREE.Color(ZONES.centralia.skyTop) },
     uHorizon: { value: new THREE.Color(ZONES.centralia.skyHorizon) },
-    uSunDir: { value: new THREE.Vector3(0.45, 0.35, -0.8).normalize() },
-    uSunColor: { value: new THREE.Color('#ffe9b8') },
+    uSunDir: { value: new THREE.Vector3(0.62, 0.24, -0.55).normalize() },
+    uSunColor: { value: new THREE.Color('#ffca7a') },
     uTime: { value: 0 },
     uStars: { value: 0.15 },
   };
@@ -160,7 +161,10 @@ export function buildWorld(scene: THREE.Scene): WorldData {
           vec3 col = mix(uHorizon, uTop, pow(h, 0.9));
           float sun = pow(max(dot(dir, normalize(uSunDir)), 0.0), 900.0);
           float halo = pow(max(dot(dir, normalize(uSunDir)), 0.0), 12.0);
-          col += uSunColor * sun * 1.6 + uSunColor * halo * 0.22;
+          float band = pow(max(dot(dir, normalize(uSunDir)), 0.0), 3.0);
+          col += uSunColor * sun * 2.2 + uSunColor * halo * 0.3;
+          // golden haze hugging the horizon toward the sun
+          col += uSunColor * band * smoothstep(0.28, 0.0, dir.y) * 0.4;
           float cl = noise(vec2(dir.xz / max(dir.y + 0.35, 0.25) * 1.6 + vec2(uTime * 0.006, uTime * 0.003)));
           cl = smoothstep(0.52, 0.86, cl) * smoothstep(0.02, 0.3, dir.y);
           col = mix(col, mix(vec3(0.98, 0.97, 0.95), uHorizon, 0.25), cl * 0.55);
@@ -173,9 +177,9 @@ export function buildWorld(scene: THREE.Scene): WorldData {
   sky.frustumCulled = false;
   group.add(sky);
 
-  // ── lighting ──────────────────────────────────────────────────────────
-  const sun = new THREE.DirectionalLight('#fff2cf', 2.1);
-  sun.position.set(46, 62, -34);
+  // ── lighting: golden-hour key, cool fill, hard cinematic rim ──────────
+  const sun = new THREE.DirectionalLight('#ffd9a0', 2.6);
+  sun.position.set(52, 34, -44);
   sun.castShadow = true;
   sun.shadow.mapSize.set(LOW_POWER ? 1024 : 2048, LOW_POWER ? 1024 : 2048);
   const sc = sun.shadow.camera;
@@ -185,10 +189,10 @@ export function buildWorld(scene: THREE.Scene): WorldData {
   sun.shadow.normalBias = 0.035;
   group.add(sun);
   group.add(sun.target);
-  const hemi = new THREE.HemisphereLight('#d6e9ff', '#4d5c3a', 0.72);
+  const hemi = new THREE.HemisphereLight('#cfe4ff', '#3d4a2e', 0.55);
   group.add(hemi);
-  const rim = new THREE.DirectionalLight('#8fb6ff', 0.5);
-  rim.position.set(-40, 24, 50);
+  const rim = new THREE.DirectionalLight('#7ea8ff', 1.1);
+  rim.position.set(-46, 20, 52);
   group.add(rim);
 
   // ── terrain ───────────────────────────────────────────────────────────
@@ -235,10 +239,26 @@ export function buildWorld(scene: THREE.Scene): WorldData {
   terrainGeo.computeVertexNormals();
   const terrain = new THREE.Mesh(
     terrainGeo,
-    toonMat('#ffffff', { vertexColors: true, rim: '#ffffff', rimPower: 4, rimStrength: 0.06 }),
+    toonMat('#ffffff', { vertexColors: true, rim: '#ffe9c4', rimPower: 3.4, rimStrength: 0.1 }),
   );
-  (terrain.material as THREE.MeshToonMaterial).map = grassTex;
-  (terrain.material as THREE.MeshToonMaterial).needsUpdate = true;
+  const tMat = terrain.material as THREE.MeshToonMaterial;
+  tMat.map = grassTex;
+  // detail overlay: break up the flat toon fill with a second UV scale
+  tMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDetail = { value: grassTex };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;\nvarying vec2 vTerrainUv;')
+      .replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        float detail = texture2D(uDetail, vTerrainUv * 42.0).g;
+        gl_FragColor.rgb *= 0.86 + detail * 0.28;`,
+      );
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vTerrainUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTerrainUv = uv;');
+  };
+  tMat.needsUpdate = true;
   terrain.receiveShadow = true;
   group.add(terrain);
 
@@ -648,7 +668,7 @@ export function buildWorld(scene: THREE.Scene): WorldData {
   }
 
   // ── fog ───────────────────────────────────────────────────────────────
-  scene.fog = new THREE.FogExp2(new THREE.Color(ZONES.centralia.fog).getHex(), 0.0085);
+  scene.fog = new THREE.FogExp2(new THREE.Color('#c9b79a').getHex(), 0.0075);
   const fogColor = new THREE.Color(ZONES.centralia.fog);
   const targetFog = new THREE.Color(ZONES.centralia.fog);
   const skyTop = new THREE.Color(ZONES.centralia.skyTop);

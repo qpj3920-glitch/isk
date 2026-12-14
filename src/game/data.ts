@@ -29,8 +29,7 @@ export const TIER_META: Record<
 
 export const tierRank = (t: Tier): number => TIER_ORDER.indexOf(t);
 
-export const ELEMENT_META: Record<Element, { name: string; color: string; icon: string }> = {
-  physical: { name: 'กายภาพ', color: '#e2e8f0', icon: '✦' },
+export const ELEMENT_META: Record<Element, { name: string; color: string; icon: string }> = {  physical: { name: 'กายภาพ', color: '#e2e8f0', icon: '✦' },
   fire: { name: 'ไฟ', color: '#fb923c', icon: '△' },
   ice: { name: 'น้ำแข็ง', color: '#7dd3fc', icon: '❄' },
   lightning: { name: 'สายฟ้า', color: '#fde047', icon: 'ϟ' },
@@ -86,7 +85,7 @@ export const RACES: RaceDef[] = [
     id: 'wood_elf', name: 'เอลฟ์ป่า', tier: 'E', tags: ['Elf', 'Nature', 'Agile'],
     mods: { str: 0, agi: 5, int: 2, vit: 0, wis: 3, luk: 2 },
     desc: 'สายเลือดแห่งป่าพฤกษา ได้ยินเสียงลมและรากไม้',
-    look: { skin: '#f7d9b8', hair: '#c9b480', cloth: '#2f6f4e', accent: '#8ee6a5' },
+    look: { skin: '#f7d9b8', hair: '#c9b480', cloth: '#2f6f4e', accent: '#8ee6a5', ears: 'elf' },
   },
   {
     id: 'halfling', name: 'ฮาล์ฟลิง', tier: 'E', tags: ['Small', 'Agile', 'Human'],
@@ -104,7 +103,7 @@ export const RACES: RaceDef[] = [
     id: 'demonkin', name: 'เผ่าปิศาจ', tier: 'D', tags: ['Demon', 'Dark', 'Fire'],
     mods: { str: 4, agi: 3, int: 4, vit: 2, wis: -2, luk: 2 },
     desc: 'เขาปีศาจบนหัวคือคำสาปที่ไม่มีวันหาย',
-    look: { skin: '#c98d8d', hair: '#1f1235', cloth: '#4c1d3d', accent: '#f43f5e', horns: true },
+    look: { skin: '#c98d8d', hair: '#1f1235', cloth: '#4c1d3d', accent: '#f43f5e', horns: true, tail: 'lizard' },
   },
   {
     id: 'shadow_human', name: 'มนุษย์เงา', tier: 'D', tags: ['Human', 'Shadow', 'Agile'],
@@ -122,7 +121,7 @@ export const RACES: RaceDef[] = [
     id: 'half_dragon', name: 'ฮาล์ฟดราก้อน', tier: 'C', tags: ['Dragon', 'Scale', 'Fire', 'Strong'],
     mods: { str: 7, agi: 3, int: 4, vit: 6, wis: 1, luk: 2 },
     desc: 'เกล็ดมังกรใต้ผิวหนัง และลมหายใจที่ร้อนจนอากาศสั่น',
-    look: { skin: '#d9a27f', hair: '#7f1d1d', cloth: '#3f1d1d', accent: '#fb923c' },
+    look: { skin: '#d9a27f', hair: '#7f1d1d', cloth: '#3f1d1d', accent: '#fb923c', tail: 'lizard', ears: 'elf' },
   },
   {
     id: 'fallen_angel', name: 'เทพทูตตกสวรรค์', tier: 'B', tags: ['Angel', 'Light', 'Wing', 'Divine'],
@@ -158,7 +157,7 @@ export const RACES: RaceDef[] = [
     id: 'blood_deity', name: 'เทพโลหิต', tier: 'S', tags: ['Blood', 'Divine', 'Undead', 'Night'],
     mods: { str: 12, agi: 9, int: 12, vit: 9, wis: 8, luk: 7 },
     desc: 'ผู้ที่ดื่มเลือดของพระเจ้าและรอดชีวิต',
-    look: { skin: '#f3d9d9', hair: '#4c0519', cloth: '#450a0a', accent: '#f43f5e', horns: true },
+    look: { skin: '#f3d9d9', hair: '#4c0519', cloth: '#450a0a', accent: '#f43f5e', horns: true, tail: 'lizard' },
   },
   {
     id: 'starfolk', name: 'ชาวดวงดาว', tier: 'S', tags: ['Astral', 'Magic', 'Light', 'Divine'],
@@ -170,7 +169,7 @@ export const RACES: RaceDef[] = [
     id: 'dimensional_warden', name: 'ผู้พิทักษ์มิติ', tier: 'SR', tags: ['Void', 'Astral', 'Agile', 'Shadow'],
     mods: { str: 8, agi: 14, int: 12, vit: 8, wis: 10, luk: 10 },
     desc: 'ผู้เฝ้ารอยแยกที่ไม่มีใครกล้าเข้าใกล้',
-    look: { skin: '#d8d2f0', hair: '#e879f9', cloth: '#1a1033', accent: '#e879f9', halo: true },
+    look: { skin: '#d8d2f0', hair: '#e879f9', cloth: '#1a1033', accent: '#e879f9', halo: true, ears: 'elf' },
   },
   {
     id: 'golden_sovereign', name: 'ราชันสีทอง', tier: 'SSR', tags: ['Divine', 'Light', 'Gold', 'Fate'],
